@@ -1,5 +1,7 @@
 # agent-gateway
 
+[![CI](https://github.com/dboles99/agent-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dboles99/agent-gateway/actions/workflows/ci.yml)
+
 **[Read the wiki](https://github.com/dboles99/agent-gateway/wiki)** for how it works, the evidence, the design decisions and the limits.
 
 Governance plumbing for coding agents: it decides what an agent may be asked to do, notices when the agent stops making progress, and gives other programs one checked way to dispatch work.
