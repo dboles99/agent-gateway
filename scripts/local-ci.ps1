@@ -47,7 +47,7 @@ foreach ($v in $PythonVersions) {
     $summary = ($out | Select-String -Pattern '\d+ (passed|failed|error)' | Select-Object -Last 1).Line
     Write-Host $summary
     $count = { param($w) if ($summary -match "(\d+) $w") { [int]$Matches[1] } else { 0 } }
-    $results += [ordered]@{
+    $results += [pscustomobject][ordered]@{
         python = $v; image = $digest; exit_code = $code; summary = $summary
         passed = & $count 'passed'; failed = & $count 'failed'; skipped = & $count 'skipped'; errors = & $count 'error'
     }
