@@ -1,0 +1,28 @@
+{
+  "tested_commit": "cf0d138a46d24600e16dae3f42ca792366a64ae8",
+  "tested_at_utc": "2026-11-23T09:10:31Z",
+  "runner": "scripts/local-ci.ps1 (docker, clean git archive of HEAD)",
+  "ok": true,
+  "results": [
+    {
+      "python": "3.12",
+      "image": "python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b",
+      "exit_code": 0,
+      "summary": "241 passed, 1 skipped in 15.43s",
+      "passed": 241,
+      "failed": 0,
+      "skipped": 1,
+      "errors": 0
+    },
+    {
+      "python": "3.13",
+      "image": "python@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90",
+      "exit_code": 0,
+      "summary": "241 passed, 1 skipped in 15.26s",
+      "passed": 241,
+      "failed": 0,
+      "skipped": 1,
+      "errors": 0
+    }
+  ]
+}
