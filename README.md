@@ -1,6 +1,6 @@
 # agent-gateway
 
-[![CI](https://github.com/dboles99/agent-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dboles99/agent-gateway/actions/workflows/ci.yml)
+[![tests (local CI)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdboles99%2Fagent-gateway%2Fmain%2F.github%2Fbadges%2Ftests.json&cacheSeconds=3600)](.github/badges/tests-run.json)
 
 **[Read the wiki](https://github.com/dboles99/agent-gateway/wiki)** for how it works, the evidence, the design decisions and the limits.
 

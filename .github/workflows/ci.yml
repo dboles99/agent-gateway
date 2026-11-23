@@ -1,9 +1,8 @@
 name: CI
 
+# Hosted runs are paused for now; tests run in clean containers via scripts/local-ci.ps1,
+# which publishes .github/badges/tests.json. Restore the push and pull_request triggers to re-enable.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
