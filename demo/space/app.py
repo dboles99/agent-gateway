@@ -72,7 +72,7 @@ WALL_CAP_MESSAGE = (
 APPROVER_REQUIRED_MESSAGE = "Approval refused: an approver name is required."
 NO_PATCH_MESSAGE = "There is no patch awaiting approval from the last run."
 WAKING_NOTE = (
-    "If this Space was asleep, the first load can take about a minute while it wakes up."
+    "If the demo was asleep, the first load can take about a minute while it wakes up."
 )
 SAMPLE_BANNER = "Sample data: five small sample repositories; no real customer code."
 
@@ -230,12 +230,12 @@ def mode_banner() -> str:
     if model_env_configured():
         return (
             "**Live model:** runs call the model through `OpenAICompatibleModel` using the "
-            "Space secrets (`AGENT_GATEWAY_OPENAI_*`). The key is never displayed or logged."
+            "server environment (`AGENT_GATEWAY_OPENAI_*`). The key is never displayed or logged."
         )
     return (
         "**Offline demo:** no model API environment is set, so each task replays its bundled "
         "scripted steps through `ScriptedModel`. Set `AGENT_GATEWAY_OPENAI_BASE_URL`, "
-        "`AGENT_GATEWAY_OPENAI_MODEL` and `AGENT_GATEWAY_OPENAI_API_KEY` (Space secrets) to "
+        "`AGENT_GATEWAY_OPENAI_MODEL` and `AGENT_GATEWAY_OPENAI_API_KEY` (server environment) to "
         "run the live model."
     )
 

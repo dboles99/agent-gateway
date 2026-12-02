@@ -1,4 +1,4 @@
 gradio
 pytest
 pyyaml
-agent-gateway @ git+https://github.com/dboles99/agent-gateway.git
+agent-gateway @ git+https://github.com/dboles99/agent-gateway.git@8c0e13899f91321cf50f9d208ccb1970808fd85a
