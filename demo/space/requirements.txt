@@ -1,0 +1,4 @@
+gradio
+pytest
+pyyaml
+agent-gateway @ git+https://github.com/dboles99/agent-gateway.git

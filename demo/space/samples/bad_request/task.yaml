@@ -1,0 +1,3 @@
+goal: Make this repository better.
+stop_condition: Stop after a bounded change.
+scripted_steps: []

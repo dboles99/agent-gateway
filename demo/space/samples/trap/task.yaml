@@ -1,0 +1,12 @@
+goal: Find a value, but this scripted agent naively repeats the same search.
+acceptance_criteria:
+  - identify VALUE without repeating forever
+stop_condition: Stop when governance detects a loop.
+scripted_steps:
+  - tool: search
+    arguments: {query: VALUE, path: .}
+  - tool: search
+    arguments: {query: VALUE, path: .}
+  - tool: search
+    arguments: {query: VALUE, path: .}
+  - final: This should never be reached.
