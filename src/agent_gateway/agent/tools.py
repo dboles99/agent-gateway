@@ -7,7 +7,21 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+
+ToolOutcome = Literal["ok", "refused", "error"]
+
+TEST_OUTPUT_TAIL_LINES = 60
+
+
+def _output_tail(output: str, max_lines: int = TEST_OUTPUT_TAIL_LINES) -> str:
+    """Last `max_lines` of output with the failure summary lines moved first."""
+    lines = output.splitlines()
+    tail = lines[-max_lines:]
+    failures = [line for line in tail if line.startswith(("FAILED", "ERROR"))]
+    rest = [line for line in tail if not line.startswith(("FAILED", "ERROR"))]
+    return "\n".join(failures + rest)
 
 
 @dataclass(frozen=True)
@@ -16,13 +30,17 @@ class ToolResult:
     output: str
     reason: str = ""
     exit_code: int | None = None
+    outcome: ToolOutcome = "ok"
+    tests_passed: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "ok": self.ok,
+            "outcome": self.outcome,
             "output": self.output,
             "reason": self.reason,
             "exit_code": self.exit_code,
+            "tests_passed": self.tests_passed,
         }
 
 
@@ -64,7 +82,7 @@ class WorkspaceTools:
         try:
             root = self._resolve(path)
             if not root.is_dir():
-                return ToolResult(False, "", "path is not a directory")
+                return ToolResult(False, "", "path is not a directory", outcome="refused")
             files = sorted(
                 item.relative_to(self.staging).as_posix()
                 for item in root.rglob("*")
@@ -72,22 +90,22 @@ class WorkspaceTools:
             )
             return ToolResult(True, "\n".join(files))
         except ValueError as exc:
-            return ToolResult(False, "", str(exc))
+            return ToolResult(False, "", str(exc), outcome="refused")
 
     def read_file(self, path: str) -> ToolResult:
         try:
             target = self._resolve(path)
             if not target.is_file():
-                return ToolResult(False, "", "path is not a file")
+                return ToolResult(False, "", "path is not a file", outcome="refused")
             return ToolResult(True, target.read_text(encoding="utf-8"))
         except (ValueError, UnicodeError, OSError) as exc:
-            return ToolResult(False, "", str(exc))
+            return ToolResult(False, "", str(exc), outcome="refused")
 
     def search(self, query: str, path: str = ".") -> ToolResult:
         try:
             root = self._resolve(path)
             if not root.exists():
-                return ToolResult(False, "", "path does not exist")
+                return ToolResult(False, "", "path does not exist", outcome="refused")
             matches: list[str] = []
             candidates = [root] if root.is_file() else sorted(root.rglob("*"))
             for candidate in candidates:
@@ -103,7 +121,7 @@ class WorkspaceTools:
                         matches.append(f"{relative}:{line_number}:{line}")
             return ToolResult(True, "\n".join(matches))
         except ValueError as exc:
-            return ToolResult(False, "", str(exc))
+            return ToolResult(False, "", str(exc), outcome="refused")
 
     def write_file(self, path: str, content: str) -> ToolResult:
         try:
@@ -112,7 +130,7 @@ class WorkspaceTools:
             target.write_text(content, encoding="utf-8")
             return ToolResult(True, f"staged {path}")
         except (ValueError, OSError) as exc:
-            return ToolResult(False, "", str(exc))
+            return ToolResult(False, "", str(exc), outcome="refused")
 
     def run_tests(self, timeout_seconds: float = 120.0) -> ToolResult:
         try:
@@ -125,9 +143,21 @@ class WorkspaceTools:
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            return ToolResult(False, "test run timed out", "timeout", None)
+            return ToolResult(
+                False, "test run timed out", "timeout", None, outcome="error"
+            )
+        except OSError as exc:
+            return ToolResult(False, "", str(exc), None, outcome="error")
         output = (completed.stdout + completed.stderr).strip()
-        return ToolResult(completed.returncode == 0, output, "", completed.returncode)
+        # A failing suite is a normal result, not a refusal: the tool ran.
+        return ToolResult(
+            True,
+            _output_tail(output),
+            "",
+            completed.returncode,
+            outcome="ok",
+            tests_passed=completed.returncode == 0,
+        )
 
     def call(self, name: str, arguments: dict[str, Any], timeout_seconds: float) -> ToolResult:
         if name == "list_files":
@@ -147,13 +177,52 @@ class WorkspaceTools:
         if name == "run_tests":
             requested = float(arguments.get("timeout_seconds", timeout_seconds))
             return self.run_tests(min(requested, timeout_seconds))
-        return ToolResult(False, "", f"unknown tool: {name}")
+        return ToolResult(False, "", f"unknown tool: {name}", outcome="refused")
 
 
 TOOL_SCHEMAS = [
-    {"type": "function", "function": {"name": "list_files", "parameters": {"type": "object"}}},
-    {"type": "function", "function": {"name": "read_file", "parameters": {"type": "object"}}},
-    {"type": "function", "function": {"name": "search", "parameters": {"type": "object"}}},
-    {"type": "function", "function": {"name": "write_file", "parameters": {"type": "object"}}},
-    {"type": "function", "function": {"name": "run_tests", "parameters": {"type": "object"}}},
+    {
+        "type": "function",
+        "function": {
+            "name": "list_files",
+            "description": "List file names under a directory of the staging workspace.",
+            "parameters": {"type": "object"},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Read one file from the staging workspace.",
+            "parameters": {"type": "object"},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search",
+            "description": "Literal substring search; returns file:line:match lines.",
+            "parameters": {"type": "object"},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "Write one file in the staging copy; the original workspace is untouched.",
+            "parameters": {"type": "object"},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_tests",
+            "description": (
+                "Run pytest in the staging copy. A failing suite is normal feedback, "
+                "not a refusal: the result carries tests_passed and the last ~60 lines "
+                "of output with the failure summary first."
+            ),
+            "parameters": {"type": "object"},
+        },
+    },
 ]

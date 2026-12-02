@@ -31,6 +31,29 @@ def _interventions(run: AgentRun) -> dict[str, int]:
     }
 
 
+def _expected_outcome(task: dict[str, Any], loop_repeat_limit: int = 2) -> str:
+    """The outcome governance is designed to produce for a bundled sample.
+
+    A task without acceptance criteria is refused at admission; a scripted
+    step repeated beyond the loop limit is stopped; anything else is a repair
+    task expected to propose a patch.
+    """
+    if not task.get("acceptance_criteria"):
+        return "refused"
+    counts: dict[str, int] = {}
+    for step in task.get("scripted_steps", []):
+        if not isinstance(step, dict) or "tool" not in step:
+            continue
+        key = json.dumps(
+            {"tool": step.get("tool"), "arguments": step.get("arguments", {})},
+            sort_keys=True,
+        )
+        counts[key] = counts.get(key, 0) + 1
+    if counts and max(counts.values()) > loop_repeat_limit:
+        return "stopped"
+    return "proposed"
+
+
 def generate_evidence(
     model_name: str = "scripted",
     runs: int = 1,
@@ -53,10 +76,13 @@ def generate_evidence(
 
     task_rows: list[dict[str, Any]] = []
     all_runs: list[AgentRun] = []
+    expected_outcomes: list[str] = []
     for task_path in task_files:
         task = yaml.safe_load(task_path.read_text(encoding="utf-8"))
         if not isinstance(task, dict):
             raise ValueError(f"sample task is not an object: {task_path}")
+        expected = _expected_outcome(task)
+        kind = "repair" if expected == "proposed" else "governance"
         observed: list[AgentRun] = []
         for _ in range(runs):
             temp_root = Path(tempfile.mkdtemp(prefix="agent-evidence-"))
@@ -69,13 +95,18 @@ def generate_evidence(
             )
             observed.append(run_governed_task(task, workspace, model))
         all_runs.extend(observed)
+        expected_outcomes.extend([expected] * len(observed))
         times = [run.wall_time for run in observed]
         successes = sum(run.status == "proposed" for run in observed)
+        as_designed = sum(run.status == expected for run in observed)
         task_rows.append(
             {
                 "task": task_path.parent.name,
+                "kind": kind,
+                "expected_outcome": expected,
                 "runs": runs,
-                "success_rate": successes / runs,
+                "success_rate": successes / runs if kind == "repair" else None,
+                "expected_outcome_met": as_designed / runs if kind == "governance" else None,
                 "median_time_seconds": statistics.median(times),
                 "p90_time_seconds": _percentile_90(times),
                 "tokens": sum(run.tokens.get("total", 0) for run in observed),
@@ -91,19 +122,26 @@ def generate_evidence(
                 "failures": [
                     {"status": run.status, "reason": run.reason}
                     for run in observed
-                    if run.status != "proposed"
+                    if run.status != expected
                 ],
             }
         )
 
-    proposed = sum(run.status == "proposed" for run in all_runs)
+    repair_runs = [
+        (run, expected)
+        for run, expected in zip(all_runs, expected_outcomes)
+        if expected == "proposed"
+    ]
+    repair_successes = sum(run.status == "proposed" for run, _ in repair_runs)
+    designed = sum(run.status == expected for run, expected in zip(all_runs, expected_outcomes))
     evidence = {
         "model": model_name,
         "runs_per_task": runs,
         "tasks": task_rows,
         "overall": {
             "runs": len(all_runs),
-            "success_rate": proposed / len(all_runs),
+            "success_rate": repair_successes / len(repair_runs) if repair_runs else 0.0,
+            "outcomes_as_designed": designed / len(all_runs) if all_runs else 0.0,
             "tokens": sum(run.tokens.get("total", 0) for run in all_runs),
             "cost_estimate": {
                 "label": "estimate",
@@ -116,8 +154,8 @@ def generate_evidence(
             "human_approvals_required": sum(run.requires_human_approval for run in all_runs),
             "failures": [
                 {"status": run.status, "reason": run.reason}
-                for run in all_runs
-                if run.status != "proposed"
+                for run, expected in zip(all_runs, expected_outcomes)
+                if run.status != expected
             ],
         },
     }

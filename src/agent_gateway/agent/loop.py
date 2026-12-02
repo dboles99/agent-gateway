@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import re
 import shutil
 import tempfile
 import time
@@ -25,6 +26,15 @@ from .model import ModelClient
 from .tools import TOOL_SCHEMAS, ToolResult, WorkspaceTools
 
 
+SYSTEM_PROMPT = (
+    "You are a coding agent working in a staging copy of one repository. "
+    "Workflow: read the failing test and the code, make one change, run the tests, "
+    "read the result, repeat; stop when the tests pass. "
+    "A failing test run is normal feedback, not a refusal: the tool ran and "
+    "tests_passed is false."
+)
+
+
 @dataclass(frozen=True)
 class AgentLimits:
     max_input_tokens: int = 20_000
@@ -34,8 +44,8 @@ class AgentLimits:
     max_wall_seconds: int = 300
     test_timeout_seconds: float = 120.0
     loop_repeat_limit: int = 2
-    watchdog_actions: int = 5
-    watchdog_tokens: int = 4_000
+    watchdog_actions: int = 8
+    watchdog_tokens: int = 4_000  # output tokens only: input resends the whole conversation each call
     token_price: float = 0.000002
 
 
@@ -109,12 +119,32 @@ def _admission_request(task: dict[str, Any], limits: AgentLimits) -> AdmissionRe
 
 
 def _test_summary(result: ToolResult) -> dict[str, Any]:
+    passed = result.tests_passed if result.tests_passed is not None else result.ok
     return {
-        "passed": result.ok,
+        "passed": passed,
         "exit_code": result.exit_code,
         "output": result.output,
         "reason": result.reason,
     }
+
+
+def _failure_count(result: ToolResult) -> int:
+    """Failing-test count parsed from a pytest output tail (0 when all passed)."""
+    if result.tests_passed:
+        return 0
+    counts = [
+        int(match)
+        for match in re.findall(r"(\d+)\s+(?:failed|error)", result.output)
+    ]
+    return max(counts) if counts else 1
+
+
+def _governance_decision(result: ToolResult) -> str:
+    if result.outcome == "refused":
+        return "tool_refused"
+    if result.outcome == "error":
+        return "tool_error"
+    return "allowed"
 
 
 def _argument_summary(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -234,7 +264,7 @@ def run_governed_task(
     ledger.append(
         {
             "event": "tests_before",
-            "decision": "passed" if baseline.ok else "failed",
+            "decision": "passed" if baseline.tests_passed else "failed",
             "exit_code": baseline.exit_code,
         }
     )
@@ -243,6 +273,7 @@ def run_governed_task(
     acceptance = task_data.get("acceptance_criteria")
     stop = task_data.get("stop_condition")
     messages: list[dict[str, Any]] = [
+        {"role": "system", "content": SYSTEM_PROMPT},
         {
             "role": "user",
             "content": json.dumps(
@@ -258,7 +289,10 @@ def run_governed_task(
         maximum_tokens_without_proof=policy.watchdog_tokens,
     )
     progress_version = 0
-    last_tests = baseline
+    last_failures: int | None = (
+        _failure_count(baseline) if baseline.outcome == "ok" else None
+    )
+    writes_since_tests = 0
 
     while True:
         usage.elapsed_seconds = time.monotonic() - started
@@ -330,11 +364,14 @@ def run_governed_task(
 
         usage.tool_calls += 1
         result = tools.call(tool, arguments, policy.test_timeout_seconds)
+        decision = _governance_decision(result)
         step = {
             "tool": tool,
             "arguments": summary,
-            "governance_decision": "allowed" if result.ok else "tool_refused",
+            "governance_decision": decision,
             "ok": result.ok,
+            "outcome": result.outcome,
+            "tests_passed": result.tests_passed,
         }
         run.steps.append(step)
         ledger.append(
@@ -342,15 +379,32 @@ def run_governed_task(
                 "event": "tool",
                 "tool": tool,
                 "arguments": summary,
-                "decision": step["governance_decision"],
+                "decision": decision,
             }
         )
 
-        made_progress = tool == "write_file" and result.ok
-        if tool == "run_tests":
-            made_progress = result.ok and not last_tests.ok
-            last_tests = result
+        # Progress means an improving test run: the failing count dropped or
+        # the suite passed. A write alone is not progress.
+        made_progress = False
+        if tool == "run_tests" and result.outcome == "ok":
+            failures = _failure_count(result)
+            if result.tests_passed:
+                made_progress = True
+            elif last_failures is not None and failures < last_failures:
+                made_progress = True
+            last_failures = failures
+            writes_since_tests = 0
             run.tests_after = _test_summary(result)
+        elif tool == "write_file" and result.outcome == "ok":
+            writes_since_tests += 1
+            if writes_since_tests >= 2:
+                ledger.append(
+                    {
+                        "event": "progress_note",
+                        "decision": "noted",
+                        "reason": "two writes with no test run in between",
+                    }
+                )
         if made_progress:
             progress_version += 1
             watchdog.last_progress_at = datetime.now(UTC)
@@ -358,7 +412,7 @@ def run_governed_task(
             watchdog.tokens_since_progress = 0
         else:
             watchdog.actions_since_progress += 1
-            watchdog.tokens_since_progress += input_delta + output_delta
+            watchdog.tokens_since_progress += output_delta
         watchdog_decision = evaluate_watchdog(watchdog, watchdog_policy)
         watchdog_state = {
             "decision": watchdog_decision,
@@ -390,7 +444,7 @@ def run_governed_task(
             ledger.append(
                 {
                     "event": "tests_after",
-                    "decision": "passed" if final_tests.ok else "failed",
+                    "decision": "passed" if final_tests.tests_passed else "failed",
                     "exit_code": final_tests.exit_code,
                 }
             )

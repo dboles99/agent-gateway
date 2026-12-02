@@ -100,6 +100,11 @@ agent-gateway governance check-loop-hook loop_state.json
 
 It always allows the call and adds a warning past the limit.
 
+Tool outcomes are explicit: a failing test run is normal feedback (`allowed`, `tests_passed: false`); only a policy
+block such as a path outside the workspace is `tool_refused`, and a timeout or OS failure is `tool_error`. The
+watchdog counts progress only when a test run improves, and counts the model's output tokens, not the resent
+conversation.
+
 ## Configuration
 
 | Variable | Meaning | Default |

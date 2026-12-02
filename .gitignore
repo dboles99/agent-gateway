@@ -21,3 +21,4 @@ runs/
 cards/
 .test-tmp-*/
 evidence.json
+evidence_*.json
