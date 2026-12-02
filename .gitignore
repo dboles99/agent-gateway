@@ -16,3 +16,8 @@ htmlcov/
 *secret*
 runs/
 *.jsonl
+
+# Local agent working files
+cards/
+.test-tmp-*/
+evidence.json

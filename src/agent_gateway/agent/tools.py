@@ -1,0 +1,159 @@
+"""Workspace-confined tools operating on an isolated staging copy."""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    ok: bool
+    output: str
+    reason: str = ""
+    exit_code: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "output": self.output,
+            "reason": self.reason,
+            "exit_code": self.exit_code,
+        }
+
+
+class WorkspaceTools:
+    """Read and mutate only a private copy of one workspace."""
+
+    def __init__(self, workspace: str | Path, staging: str | Path | None = None):
+        self.workspace = Path(workspace).resolve()
+        if not self.workspace.is_dir():
+            raise ValueError(f"workspace is not a directory: {self.workspace}")
+        if staging is None:
+            self.staging = Path(tempfile.mkdtemp(prefix="agent-gateway-stage-")) / "workspace"
+        else:
+            self.staging = Path(staging).resolve()
+        if self.staging == self.workspace:
+            raise ValueError("staging copy must be separate from the original workspace")
+        if self.staging in self.workspace.parents or self.workspace in self.staging.parents:
+            raise ValueError("staging copy must not overlap the original workspace")
+        if self.staging.exists():
+            shutil.rmtree(self.staging)
+        shutil.copytree(
+            self.workspace,
+            self.staging,
+            ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__", ".pytest_cache"),
+        )
+
+    def _resolve(self, path: str | Path = ".") -> Path:
+        raw = Path(path)
+        if raw.is_absolute():
+            raise ValueError("absolute paths are outside the workspace")
+        candidate = (self.staging / raw).resolve()
+        try:
+            candidate.relative_to(self.staging.resolve())
+        except ValueError as exc:
+            raise ValueError("path is outside the workspace") from exc
+        return candidate
+
+    def list_files(self, path: str = ".") -> ToolResult:
+        try:
+            root = self._resolve(path)
+            if not root.is_dir():
+                return ToolResult(False, "", "path is not a directory")
+            files = sorted(
+                item.relative_to(self.staging).as_posix()
+                for item in root.rglob("*")
+                if item.is_file()
+            )
+            return ToolResult(True, "\n".join(files))
+        except ValueError as exc:
+            return ToolResult(False, "", str(exc))
+
+    def read_file(self, path: str) -> ToolResult:
+        try:
+            target = self._resolve(path)
+            if not target.is_file():
+                return ToolResult(False, "", "path is not a file")
+            return ToolResult(True, target.read_text(encoding="utf-8"))
+        except (ValueError, UnicodeError, OSError) as exc:
+            return ToolResult(False, "", str(exc))
+
+    def search(self, query: str, path: str = ".") -> ToolResult:
+        try:
+            root = self._resolve(path)
+            if not root.exists():
+                return ToolResult(False, "", "path does not exist")
+            matches: list[str] = []
+            candidates = [root] if root.is_file() else sorted(root.rglob("*"))
+            for candidate in candidates:
+                if not candidate.is_file():
+                    continue
+                try:
+                    lines = candidate.read_text(encoding="utf-8").splitlines()
+                except (UnicodeError, OSError):
+                    continue
+                for line_number, line in enumerate(lines, 1):
+                    if query in line:
+                        relative = candidate.relative_to(self.staging).as_posix()
+                        matches.append(f"{relative}:{line_number}:{line}")
+            return ToolResult(True, "\n".join(matches))
+        except ValueError as exc:
+            return ToolResult(False, "", str(exc))
+
+    def write_file(self, path: str, content: str) -> ToolResult:
+        try:
+            target = self._resolve(path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            return ToolResult(True, f"staged {path}")
+        except (ValueError, OSError) as exc:
+            return ToolResult(False, "", str(exc))
+
+    def run_tests(self, timeout_seconds: float = 120.0) -> ToolResult:
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+                cwd=self.staging,
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return ToolResult(False, "test run timed out", "timeout", None)
+        output = (completed.stdout + completed.stderr).strip()
+        return ToolResult(completed.returncode == 0, output, "", completed.returncode)
+
+    def call(self, name: str, arguments: dict[str, Any], timeout_seconds: float) -> ToolResult:
+        if name == "list_files":
+            return self.list_files(str(arguments.get("path", ".")))
+        if name == "read_file":
+            return self.read_file(str(arguments.get("path", "")))
+        if name == "search":
+            return self.search(
+                str(arguments.get("query", "")),
+                str(arguments.get("path", ".")),
+            )
+        if name == "write_file":
+            return self.write_file(
+                str(arguments.get("path", "")),
+                str(arguments.get("content", "")),
+            )
+        if name == "run_tests":
+            requested = float(arguments.get("timeout_seconds", timeout_seconds))
+            return self.run_tests(min(requested, timeout_seconds))
+        return ToolResult(False, "", f"unknown tool: {name}")
+
+
+TOOL_SCHEMAS = [
+    {"type": "function", "function": {"name": "list_files", "parameters": {"type": "object"}}},
+    {"type": "function", "function": {"name": "read_file", "parameters": {"type": "object"}}},
+    {"type": "function", "function": {"name": "search", "parameters": {"type": "object"}}},
+    {"type": "function", "function": {"name": "write_file", "parameters": {"type": "object"}}},
+    {"type": "function", "function": {"name": "run_tests", "parameters": {"type": "object"}}},
+]

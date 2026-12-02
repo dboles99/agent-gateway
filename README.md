@@ -138,6 +138,31 @@ The command line loads the `.env` file. Importing the library does not, and it d
 - The pool speaks Ollama only.
 - Tested on Windows with Python 3.12. Not tested on Linux or macOS.
 
+## Governed coding agent
+
+`agent-gateway agent run` is a small working coding agent built on the
+governance primitives above. It admits a task, asks either a deterministic
+script or an OpenAI-compatible model for steps, runs workspace-confined tools
+against a staging copy, checks loops, budgets and progress, and returns a
+unified patch with before/after test results. The original workspace is not
+changed unless a named human supplies `--approve`.
+
+```bash
+agent-gateway agent run examples/governed_agent/off_by_one/task.yaml \
+  --workspace examples/governed_agent/off_by_one/repo --model scripted
+agent-gateway agent evidence --model scripted --runs 3
+```
+
+Built: file listing, reading, literal search, staged writes, pytest execution,
+admission, loop/budget/watchdog stops, checkpoints, metadata-only JSONL ledger,
+human approval, and repeatable sample evidence. Planned rather than built:
+process isolation, language-specific test runners, patch conflict resolution,
+streaming model responses, and concurrent runs. The tools are path-confined,
+but this is not an operating-system sandbox; approved tests execute code in the
+staging copy. The OpenAI-compatible adapter uses the standard library and reads
+`AGENT_GATEWAY_OPENAI_BASE_URL`, `AGENT_GATEWAY_OPENAI_MODEL`, and
+`AGENT_GATEWAY_OPENAI_API_KEY` from the process environment.
+
 ## Tests
 
 ```bash

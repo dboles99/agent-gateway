@@ -1,0 +1,21 @@
+goal: Fix the inclusive sum off-by-one error.
+acceptance_criteria:
+  - sum_to(3) returns 6
+  - all tests pass
+stop_condition: Stop after the test suite passes and propose the patch.
+scripted_steps:
+  - tool: read_file
+    arguments: {path: calculator.py}
+    usage: {input_tokens: 20, output_tokens: 8}
+  - tool: write_file
+    arguments:
+      path: calculator.py
+      content: |
+        def sum_to(number: int) -> int:
+            return sum(range(number + 1))
+    usage: {input_tokens: 25, output_tokens: 15}
+  - tool: run_tests
+    arguments: {}
+    usage: {input_tokens: 12, output_tokens: 5}
+  - final: Tests pass; propose the patch.
+    usage: {input_tokens: 8, output_tokens: 5}
