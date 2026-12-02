@@ -160,6 +160,9 @@ class WorkspaceTools:
         )
 
     def call(self, name: str, arguments: dict[str, Any], timeout_seconds: float) -> ToolResult:
+        problem = argument_problem(name, arguments)
+        if problem:
+            return ToolResult(False, "", problem, outcome="refused")
         if name == "list_files":
             return self.list_files(str(arguments.get("path", ".")))
         if name == "read_file":
@@ -180,13 +183,19 @@ class WorkspaceTools:
         return ToolResult(False, "", f"unknown tool: {name}", outcome="refused")
 
 
+_PATH = {"type": "string", "description": "Path relative to the workspace root, e.g. calculator.py"}
+
 TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
             "name": "list_files",
             "description": "List file names under a directory of the staging workspace.",
-            "parameters": {"type": "object"},
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {**_PATH, "description": "Directory relative to the workspace root; default '.'"}},
+                "required": [],
+            },
         },
     },
     {
@@ -194,7 +203,11 @@ TOOL_SCHEMAS = [
         "function": {
             "name": "read_file",
             "description": "Read one file from the staging workspace.",
-            "parameters": {"type": "object"},
+            "parameters": {
+                "type": "object",
+                "properties": {"path": _PATH},
+                "required": ["path"],
+            },
         },
     },
     {
@@ -202,7 +215,14 @@ TOOL_SCHEMAS = [
         "function": {
             "name": "search",
             "description": "Literal substring search; returns file:line:match lines.",
-            "parameters": {"type": "object"},
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Literal text to find"},
+                    "path": {**_PATH, "description": "File or directory to search; default '.'"},
+                },
+                "required": ["query"],
+            },
         },
     },
     {
@@ -210,7 +230,14 @@ TOOL_SCHEMAS = [
         "function": {
             "name": "write_file",
             "description": "Write one file in the staging copy; the original workspace is untouched.",
-            "parameters": {"type": "object"},
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": _PATH,
+                    "content": {"type": "string", "description": "The complete new file content"},
+                },
+                "required": ["path", "content"],
+            },
         },
     },
     {
@@ -222,7 +249,42 @@ TOOL_SCHEMAS = [
                 "not a refusal: the result carries tests_passed and the last ~60 lines "
                 "of output with the failure summary first."
             ),
-            "parameters": {"type": "object"},
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "timeout_seconds": {"type": "number", "description": "Optional cap in seconds"},
+                },
+                "required": [],
+            },
         },
     },
 ]
+
+# Argument names each tool accepts, and which are required (derived from the schemas).
+TOOL_ARGS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    s["function"]["name"]: (
+        frozenset(s["function"]["parameters"]["properties"]),
+        frozenset(s["function"]["parameters"]["required"]),
+    )
+    for s in TOOL_SCHEMAS
+}
+
+
+def argument_problem(name: str, arguments: dict[str, Any]) -> str | None:
+    """A plain-English refusal reason when ``arguments`` do not fit the tool, else None."""
+    if name not in TOOL_ARGS:
+        return None
+    allowed, required = TOOL_ARGS[name]
+    got = set(arguments)
+    missing = sorted(required - got)
+    unknown = sorted(got - allowed)
+    if not missing and not unknown:
+        return None
+    expected = ", ".join(f"'{a}'" for a in sorted(allowed)) or "no arguments"
+    received = ", ".join(f"'{a}'" for a in sorted(got)) or "none"
+    parts = []
+    if missing:
+        parts.append("missing " + ", ".join(f"'{a}'" for a in missing))
+    if unknown:
+        parts.append("unknown " + ", ".join(f"'{a}'" for a in unknown))
+    return f"{name} takes {expected}; got {received} ({'; '.join(parts)})"
