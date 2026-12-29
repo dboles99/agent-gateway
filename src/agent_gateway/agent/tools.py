@@ -1,6 +1,7 @@
 """Workspace-confined tools operating on an isolated staging copy."""
 from __future__ import annotations
 
+import math
 import shutil
 import subprocess
 import sys
@@ -127,7 +128,16 @@ class WorkspaceTools:
         try:
             target = self._resolve(path)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
+            data = content.encode("utf-8")
+            if target.is_file():
+                # An existing file keeps the line endings it had; a new file is written as given.
+                existing = target.read_bytes()
+                crlf = existing.count(b"\r\n")
+                lf = existing.count(b"\n") - crlf
+                if crlf or lf:
+                    newline = b"\r\n" if crlf > lf else b"\n"
+                    data = data.replace(b"\r\n", b"\n").replace(b"\n", newline)
+            target.write_bytes(data)
             return ToolResult(True, f"staged {path}")
         except (ValueError, OSError) as exc:
             return ToolResult(False, "", str(exc), outcome="refused")
@@ -178,7 +188,15 @@ class WorkspaceTools:
                 str(arguments.get("content", "")),
             )
         if name == "run_tests":
-            requested = float(arguments.get("timeout_seconds", timeout_seconds))
+            raw = arguments.get("timeout_seconds", timeout_seconds)
+            try:
+                requested = float(raw)
+            except (TypeError, ValueError):
+                requested = math.nan
+            if math.isnan(requested) or requested <= 0:
+                return ToolResult(
+                    False, "", "timeout_seconds must be a number greater than 0", outcome="refused"
+                )
             return self.run_tests(min(requested, timeout_seconds))
         return ToolResult(False, "", f"unknown tool: {name}", outcome="refused")
 
