@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "label": "tests (local CI)",
-  "message": "276 passed · py 3.12, 3.13 · da7cc1d",
+  "message": "289 passed · py 3.12, 3.13 · 87f2334",
   "color": "brightgreen"
 }

@@ -1,6 +1,6 @@
 {
-  "tested_commit": "da7cc1dea880bdff08d5ec0c5cdb32cc0f58922f",
-  "tested_at_utc": "2026-12-29T07:01:16Z",
+  "tested_commit": "87f2334f36682d890b1703ad31edf2074001b89a",
+  "tested_at_utc": "2026-12-29T07:38:06Z",
   "runner": "scripts/local-ci.ps1 (docker, clean git archive of HEAD)",
   "ok": true,
   "results": [
@@ -8,20 +8,20 @@
       "python": "3.12",
       "image": "python@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76",
       "exit_code": 0,
-      "summary": "276 passed, 2 skipped in 28.93s",
-      "passed": 276,
+      "summary": "289 passed, 1 skipped in 50.04s",
+      "passed": 289,
       "failed": 0,
-      "skipped": 2,
+      "skipped": 1,
       "errors": 0
     },
     {
       "python": "3.13",
       "image": "python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f",
       "exit_code": 0,
-      "summary": "276 passed, 2 skipped in 26.50s",
-      "passed": 276,
+      "summary": "289 passed, 1 skipped in 43.29s",
+      "passed": 289,
       "failed": 0,
-      "skipped": 2,
+      "skipped": 1,
       "errors": 0
     }
   ]
