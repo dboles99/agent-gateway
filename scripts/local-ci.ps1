@@ -7,6 +7,7 @@
     1. Refuse to run on a dirty working tree, so the result describes a real commit.
     2. Export exactly HEAD with `git archive` (no untracked or ignored files).
     3. Run `pytest` in fresh python:<version>-slim containers (default 3.12 and 3.13).
+       Gradio is installed too, so the demo/space tests run instead of being skipped.
     4. On success, write .github/badges/tests.json (a shields.io endpoint) and
        .github/badges/tests-run.json (tested commit, date, per-version counts, image digests).
     5. With -Commit, commit those two files ("ci(local): ..."); with -Push, push as well.
@@ -42,7 +43,7 @@ foreach ($v in $PythonVersions) {
     docker pull -q $image | Out-Null
     $digest = (docker image inspect $image --format '{{index .RepoDigests 0}}').Trim()
     Write-Host "== Python $v ($digest)"
-    $out = docker run --rm -v "${work}:/src:ro" $image sh -c 'cp -r /src /tmp/ag && cd /tmp/ag && pip install -q --disable-pip-version-check --root-user-action=ignore -e ".[dev]" >/dev/null && python -m pytest -q -p no:cacheprovider' 2>&1
+    $out = docker run --rm -v "${work}:/src:ro" $image sh -c 'cp -r /src /tmp/ag && cd /tmp/ag && pip install -q --disable-pip-version-check --root-user-action=ignore -e ".[dev]" gradio >/dev/null && python -m pytest -q -p no:cacheprovider' 2>&1
     $code = $LASTEXITCODE
     $summary = ($out | Select-String -Pattern '\d+ (passed|failed|error)' | Select-Object -Last 1).Line
     Write-Host $summary
