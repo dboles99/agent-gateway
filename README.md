@@ -141,7 +141,7 @@ The command line loads the `.env` file. Importing the library does not, and it d
 - Model roles are `primary`, `fallback`, `worker` and `light`. Mapping them to real models is up to you.
 - Pool fields such as `approved_task_types` are descriptive and not enforced. `model_allowed` in `pool/registry.py` is the rule that is.
 - The pool speaks Ollama only.
-- Tested on Windows with Python 3.12. Not tested on Linux or macOS.
+- Tested on Windows with Python 3.12, and on Linux (Docker) with Python 3.12 and 3.13. Not tested on macOS.
 
 ## Governed coding agent
 
