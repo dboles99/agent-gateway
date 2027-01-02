@@ -151,6 +151,7 @@ script or an OpenAI-compatible model for steps, runs workspace-confined tools
 against a staging copy, checks loops, budgets and progress, and returns a
 unified patch with before/after test results. The original workspace is not
 changed unless a named human supplies `--approve`.
+Tests run with a short allowlist of environment variables, but this is still not a sandbox: the code can read files the user can read and use the network.
 
 ```bash
 agent-gateway agent run examples/governed_agent/off_by_one/task.yaml \

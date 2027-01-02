@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,37 @@ from typing import Any, Literal
 ToolOutcome = Literal["ok", "refused", "error"]
 
 TEST_OUTPUT_TAIL_LINES = 60
+
+_TEST_ENVIRONMENT_ALLOWLIST = (
+    "PATH",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "VIRTUAL_ENV",
+    "PYTHONPATH",
+)
+
+
+def _test_environment() -> dict[str, str]:
+    """Return only the environment variables needed to run Python and pytest."""
+    if os.name == "nt":
+        current = {name.upper(): value for name, value in os.environ.items()}
+        return {
+            name: current[name.upper()]
+            for name in _TEST_ENVIRONMENT_ALLOWLIST
+            if name.upper() in current
+        }
+    return {
+        name: os.environ[name]
+        for name in _TEST_ENVIRONMENT_ALLOWLIST
+        if name in os.environ
+    }
 
 
 def _output_tail(output: str, max_lines: int = TEST_OUTPUT_TAIL_LINES) -> str:
@@ -151,6 +183,7 @@ class WorkspaceTools:
                 text=True,
                 timeout=timeout_seconds,
                 check=False,
+                env=_test_environment(),
             )
         except subprocess.TimeoutExpired:
             return ToolResult(

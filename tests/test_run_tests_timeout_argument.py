@@ -2,7 +2,7 @@
 
 import pytest
 
-from agent_gateway.agent.tools import WorkspaceTools
+from agent_gateway.agent.tools import _TEST_ENVIRONMENT_ALLOWLIST, WorkspaceTools, _test_environment
 
 
 @pytest.fixture()
@@ -33,3 +33,37 @@ def test_omitted_timeout_uses_the_default(tools):
     result = tools.call("run_tests", {}, 120.0)
     assert result.outcome == "ok"
     assert result.tests_passed is True
+
+
+def test_run_tests_does_not_pass_secrets_to_staged_code(tools, monkeypatch):
+    monkeypatch.setenv("AGENT_GATEWAY_OPENAI_API_KEY", "secret")
+    monkeypatch.setenv("UNRELATED_TOKEN", "unrelated")
+    (tools.staging / "test_environment.py").write_text(
+        "import os\n\n"
+        "def test_environment_is_filtered():\n"
+        "    assert 'AGENT_GATEWAY_OPENAI_API_KEY' not in os.environ\n"
+        "    assert 'UNRELATED_TOKEN' not in os.environ\n",
+        encoding="utf-8",
+    )
+
+    result = tools.run_tests()
+
+    assert result.tests_passed is True
+
+
+def test_run_tests_still_passes_an_ordinary_suite(tools):
+    result = tools.run_tests()
+
+    assert result.tests_passed is True
+
+
+def test_test_environment_uses_only_the_allowlist(monkeypatch):
+    monkeypatch.setenv("PATH", "path")
+    monkeypatch.setenv("AGENT_GATEWAY_OPENAI_API_KEY", "secret")
+    monkeypatch.setenv("UNRELATED_TOKEN", "unrelated")
+
+    environment = _test_environment()
+
+    assert {name.upper() for name in environment} <= {
+        name.upper() for name in _TEST_ENVIRONMENT_ALLOWLIST
+    }
